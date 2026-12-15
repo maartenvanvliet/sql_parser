@@ -31,46 +31,41 @@ pub enum RecursionLimit {
 
 #[rustler::nif]
 fn parse_statements(
-    sql: String,
+    sql: &str,
     dialect: Dialect,
     recursion_limit: RecursionLimit,
 ) -> Result<(Atom, Document), Error> {
-    let sql_dialect: Box<dyn sqlparser::dialect::Dialect> = match dialect {
-        Dialect::Ansi => Box::new(sqlparser::dialect::AnsiDialect {}),
-        Dialect::BigQuery => Box::new(sqlparser::dialect::BigQueryDialect {}),
-        Dialect::ClickHouse => Box::new(sqlparser::dialect::ClickHouseDialect {}),
-        Dialect::Generic => Box::new(sqlparser::dialect::GenericDialect {}),
-        Dialect::Hive => Box::new(sqlparser::dialect::HiveDialect {}),
-        Dialect::Mssql => Box::new(sqlparser::dialect::MsSqlDialect {}),
-        Dialect::Mysql => Box::new(sqlparser::dialect::MySqlDialect {}),
-        Dialect::Postgres => Box::new(sqlparser::dialect::PostgreSqlDialect {}),
-        Dialect::Redshift => Box::new(sqlparser::dialect::RedshiftSqlDialect {}),
-        Dialect::Sqlite => Box::new(sqlparser::dialect::SQLiteDialect {}),
-        Dialect::Snowflake => Box::new(sqlparser::dialect::SnowflakeDialect {}),
+    use sqlparser::dialect as sql;
+    let sql_dialect: &dyn sql::Dialect = match dialect {
+        Dialect::Ansi => &sql::AnsiDialect {},
+        Dialect::BigQuery => &sql::BigQueryDialect,
+        Dialect::ClickHouse => &sql::ClickHouseDialect {},
+        Dialect::Generic => &sql::GenericDialect,
+        Dialect::Hive => &sql::HiveDialect {},
+        Dialect::Mssql => &sql::MsSqlDialect {},
+        Dialect::Mysql => &sql::MySqlDialect {},
+        Dialect::Postgres => &sql::PostgreSqlDialect {},
+        Dialect::Redshift => &sql::RedshiftSqlDialect {},
+        Dialect::Sqlite => &sql::SQLiteDialect {},
+        Dialect::Snowflake => &sql::SnowflakeDialect,
     };
 
-    let mut parser = Parser::new(&*sql_dialect);
+    let mut parser = Parser::new(sql_dialect);
     parser = match recursion_limit {
         RecursionLimit::Infinity => parser,
         RecursionLimit::Limit(limit) => parser.with_recursion_limit(limit),
     };
 
-    let ast = match parser.try_with_sql(sql.as_str()) {
-        Ok(mut p) => match p.parse_statements() {
-            Ok(ast) => Ok((atom::ok(), Document::new(ast))),
-            Err(e) => Err(Error::Term(Box::new(e.to_string()))),
-        },
-
-        Err(e) => Err(Error::Term(Box::new(e.to_string()))),
-    };
-
-    ast
+    parser
+        .try_with_sql(sql)
+        .and_then(|mut parser| parser.parse_statements())
+        .map(|ast| (atom::ok(), Document::new(ast)))
+        .map_err(|error| Error::Term(Box::new(error.to_string())))
 }
 
 #[rustler::nif]
 fn to_sql(ast: Document, _dialect: Dialect) -> Result<(Atom, String), Error> {
-    let statement = sqlparser::ast::Statement::from(ast.statements[0].clone());
-    Ok((atom::ok(), statement.to_string()))
+    Ok((atom::ok(), ast.into_sql()?))
 }
 
 rustler::init!("Elixir.SqlParser.Parse");

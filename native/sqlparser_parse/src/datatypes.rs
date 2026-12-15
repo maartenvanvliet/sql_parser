@@ -1,6 +1,9 @@
 use rustler::types::atom::Atom;
 use rustler::{NifStruct, NifTaggedEnum, NifUntaggedEnum};
-// use rustler::{map}
+use sqlparser::ast;
+
+mod to_sql;
+
 mod type_atoms {
     rustler::atoms! {
         value,
@@ -42,344 +45,21 @@ mod result_atoms {
 pub struct Document {
     pub statements: Vec<Statement>,
 }
-// sqlparser::ast::Query
 impl Document {
-    pub fn new(ast: Vec<sqlparser::ast::Statement>) -> Self {
+    pub fn new(statements: Vec<ast::Statement>) -> Self {
         Self {
-            statements: ast
-                .iter()
-                .map(|s| match s {
-                    sqlparser::ast::Statement::Query(query) => {
-                        Statement::Query(Query::new(*query.clone()))
-                    }
-
+            statements: statements
+                .into_iter()
+                .map(|statement| match statement {
+                    ast::Statement::Query(query) => Statement::Query(Query::new(*query)),
                     _ => Statement::NotImplemented(result_atoms::not_implemented()),
                 })
                 .collect(),
         }
     }
 }
-impl From<Value> for sqlparser::ast::Value {
-    fn from(value: Value) -> Self {
-        // sqlparser::ast::Value {
-        //     value: ident.value,
-        //     quote_style: None,
-        // }
-        //Value::Number(number)
-        match value {
-            Value::Number(number) => sqlparser::ast::Value::Number(number.value, number.long),
-            Value::Boolean(boolean) => sqlparser::ast::Value::Boolean(boolean.value),
-            _ => sqlparser::ast::Value::Number("3".to_string(), false),
-        }
-    }
-}
-impl From<BinaryOperator> for sqlparser::ast::BinaryOperator {
-    fn from(binary_operator: BinaryOperator) -> Self {
-        match binary_operator {
-            BinaryOperator::And => Self::And,
-            BinaryOperator::BitwiseAnd => Self::BitwiseAnd,
-            BinaryOperator::GtEq => Self::GtEq,
-            BinaryOperator::Gt => Self::Gt,
-            BinaryOperator::LtEq => Self::LtEq,
-            BinaryOperator::Lt => Self::Lt,
-            BinaryOperator::Plus => Self::Plus,
-            BinaryOperator::Minus => Self::Minus,
-            BinaryOperator::Multiply => Self::Multiply,
-            BinaryOperator::Divide => Self::Divide,
-            BinaryOperator::Modulo => Self::Modulo,
-            BinaryOperator::StringConcat => Self::StringConcat,
-            BinaryOperator::Eq => Self::Eq,
-            _ => Self::Eq,
-        }
-    }
-}
-impl From<UnaryOperator> for sqlparser::ast::UnaryOperator {
-    fn from(unary_operator: UnaryOperator) -> Self {
-        match unary_operator {
-            UnaryOperator::Plus => Self::Plus,
-            UnaryOperator::Minus => Self::Minus,
-            UnaryOperator::Not => Self::Not,
-            UnaryOperator::PGBitwiseNot => Self::PGBitwiseNot,
-            UnaryOperator::PGSquareRoot => Self::PGSquareRoot,
-            UnaryOperator::PGCubeRoot => Self::PGCubeRoot,
-            UnaryOperator::PGPostfixFactorial => Self::PGPostfixFactorial,
-            UnaryOperator::PGPrefixFactorial => Self::PGPrefixFactorial,
-            UnaryOperator::PGAbs => Self::PGAbs,
-        }
-    }
-}
 
-impl From<Expr> for sqlparser::ast::Expr {
-    fn from(expr: Expr) -> Self {
-        match expr.value {
-            ExprEnum::Identifier(ident) => {
-                sqlparser::ast::Expr::Identifier(sqlparser::ast::Ident {
-                    value: ident.value,
-                    quote_style: None,
-                })
-            }
-            ExprEnum::CompoundIdentifier(idents) => sqlparser::ast::Expr::CompoundIdentifier(
-                idents
-                    .iter()
-                    .map(|i| sqlparser::ast::Ident {
-                        value: i.value.clone(),
-                        quote_style: None,
-                    })
-                    .collect(),
-            ),
-            ExprEnum::Value(value) => {
-                sqlparser::ast::Expr::Value(sqlparser::ast::Value::from(value))
-            }
-            ExprEnum::BinaryOp(op) => sqlparser::ast::Expr::BinaryOp {
-                left: Box::new(sqlparser::ast::Expr::from(*op.left.clone())),
-                op: sqlparser::ast::BinaryOperator::from(op.op),
-                right: Box::new(sqlparser::ast::Expr::from(*op.right.clone())),
-            },
-            ExprEnum::IsFalse(expr) => {
-                sqlparser::ast::Expr::IsFalse(Box::new(sqlparser::ast::Expr::from(*expr.clone())))
-            }
-            ExprEnum::IsNotFalse(expr) => sqlparser::ast::Expr::IsNotFalse(Box::new(
-                sqlparser::ast::Expr::from(*expr.clone()),
-            )),
-            ExprEnum::IsTrue(expr) => {
-                sqlparser::ast::Expr::IsTrue(Box::new(sqlparser::ast::Expr::from(*expr.clone())))
-            }
-            ExprEnum::IsNotTrue(expr) => {
-                sqlparser::ast::Expr::IsNotTrue(Box::new(sqlparser::ast::Expr::from(*expr.clone())))
-            }
-            ExprEnum::IsNull(expr) => {
-                sqlparser::ast::Expr::IsNull(Box::new(sqlparser::ast::Expr::from(*expr.clone())))
-            }
-            ExprEnum::IsNotNull(expr) => {
-                sqlparser::ast::Expr::IsNotNull(Box::new(sqlparser::ast::Expr::from(*expr.clone())))
-            }
-            ExprEnum::IsUnknown(expr) => {
-                sqlparser::ast::Expr::IsUnknown(Box::new(sqlparser::ast::Expr::from(*expr.clone())))
-            }
-            ExprEnum::IsNotUnknown(expr) => sqlparser::ast::Expr::IsNotUnknown(Box::new(
-                sqlparser::ast::Expr::from(*expr.clone()),
-            )),
-            ExprEnum::UnaryOp(op) => sqlparser::ast::Expr::UnaryOp {
-                expr: Box::new(sqlparser::ast::Expr::from(*op.expr.clone())),
-                op: sqlparser::ast::UnaryOperator::from(op.op),
-            },
-            ExprEnum::SimilarTo(..)
-            | ExprEnum::Nested(..)
-            | ExprEnum::NotImplemented(..)
-            | ExprEnum::Between(..)
-            | ExprEnum::Like(..)
-            | ExprEnum::ILike(..)
-            | ExprEnum::InUnnest(..)
-            | ExprEnum::InSubquery(..)
-            | ExprEnum::InList(..)
-            | ExprEnum::AllOp(..)
-            | ExprEnum::AnyOp(..)
-            | ExprEnum::CompositeAccess(..) => {
-                sqlparser::ast::Expr::Identifier(sqlparser::ast::Ident {
-                    value: "abd".to_string(),
-                    quote_style: None,
-                })
-            }
-        }
-    }
-}
-impl From<SelectItem> for sqlparser::ast::SelectItem {
-    fn from(select_item: SelectItem) -> Self {
-        match select_item {
-            SelectItem::UnnamedExpr(expr) => {
-                sqlparser::ast::SelectItem::UnnamedExpr(sqlparser::ast::Expr::from(expr))
-            }
-            SelectItem::Wildcard(_) => {
-                sqlparser::ast::SelectItem::Wildcard(sqlparser::ast::WildcardAdditionalOptions {
-                    opt_exclude: None,
-                    opt_except: None,
-                    opt_rename: None,
-                })
-            }
-            _ => sqlparser::ast::SelectItem::UnnamedExpr(sqlparser::ast::Expr::Identifier(
-                sqlparser::ast::Ident {
-                    value: "abd".to_string(),
-                    quote_style: None,
-                },
-            )),
-        }
-    }
-}
-impl From<Ident> for sqlparser::ast::Ident {
-    fn from(ident: Ident) -> Self {
-        sqlparser::ast::Ident {
-            value: ident.value,
-            quote_style: None,
-        }
-    }
-}
-impl From<ObjectName> for sqlparser::ast::ObjectName {
-    fn from(object_name: ObjectName) -> Self {
-        sqlparser::ast::ObjectName(
-            object_name
-                .names
-                .iter()
-                .map(|l| sqlparser::ast::Ident::from(l.clone()))
-                .collect(),
-        )
-    }
-}
-impl From<TableFactor> for sqlparser::ast::TableFactor {
-    fn from(select_item: TableFactor) -> Self {
-        let name = sqlparser::ast::ObjectName([].to_vec());
-        match select_item {
-            TableFactor::Table(table) => sqlparser::ast::TableFactor::Table {
-                name: sqlparser::ast::ObjectName::from(table.name),
-                alias: None,
-                args: None,
-                with_hints: [].to_vec(),
-            },
-            _ => sqlparser::ast::TableFactor::Table {
-                name,
-                alias: None,
-                args: None,
-                with_hints: [].to_vec(),
-            },
-        }
-    }
-}
-impl From<JoinOperator> for sqlparser::ast::JoinOperator {
-    fn from(_: JoinOperator) -> Self {
-        sqlparser::ast::JoinOperator::CrossJoin
-    }
-}
-impl From<Join> for sqlparser::ast::Join {
-    fn from(join: Join) -> Self {
-        sqlparser::ast::Join {
-            relation: sqlparser::ast::TableFactor::from(join.relation),
-            join_operator: sqlparser::ast::JoinOperator::from(join.join_operator),
-        }
-    }
-}
-impl From<TableWithJoins> for sqlparser::ast::TableWithJoins {
-    fn from(table_with_joins: TableWithJoins) -> Self {
-        sqlparser::ast::TableWithJoins {
-            relation: sqlparser::ast::TableFactor::from(table_with_joins.relation),
-            joins: table_with_joins
-                .joins
-                .iter()
-                .map(|j| sqlparser::ast::Join::from(j.clone()))
-                .collect(),
-        }
-    }
-}
-impl From<OrderByExpr> for sqlparser::ast::OrderByExpr {
-    fn from(order_by_expr: OrderByExpr) -> Self {
-        sqlparser::ast::OrderByExpr {
-            expr: sqlparser::ast::Expr::from(order_by_expr.expr),
-            asc: order_by_expr.asc,
-            nulls_first: order_by_expr.nulls_first,
-        }
-    }
-}
-impl From<SetExpr> for sqlparser::ast::SetExpr {
-    fn from(setexpr: SetExpr) -> Self {
-        match setexpr {
-            SetExpr::Select(select) => {
-                sqlparser::ast::SetExpr::Select(Box::new(sqlparser::ast::Select {
-                    distinct: select.distinct,
-                    top: None,
-                    projection: select
-                        .projection
-                        .iter()
-                        .map(|l| sqlparser::ast::SelectItem::from(l.clone()))
-                        .collect(),
-                    into: None,
-                    from: select
-                        .from
-                        .iter()
-                        .map(|l| sqlparser::ast::TableWithJoins::from(l.clone()))
-                        .collect(),
-                    lateral_views: [].to_vec(),
-                    selection: select.selection.map(sqlparser::ast::Expr::from),
-                    group_by: select
-                        .group_by
-                        .iter()
-                        .map(|l| sqlparser::ast::Expr::from(l.clone()))
-                        .collect(),
-                    cluster_by: [].to_vec(),
-                    distribute_by: [].to_vec(),
-                    sort_by: select
-                        .sort_by
-                        .iter()
-                        .map(|l| sqlparser::ast::Expr::from(l.clone()))
-                        .collect(),
-                    having: select.having.map(sqlparser::ast::Expr::from),
-                    qualify: None,
-                }))
-            }
-            _ => sqlparser::ast::SetExpr::Select(Box::new(sqlparser::ast::Select {
-                distinct: false,
-                top: None,
-                projection: [].to_vec(),
-                into: None,
-                from: [].to_vec(),
-                lateral_views: [].to_vec(),
-                selection: None,
-                group_by: [].to_vec(),
-                cluster_by: [].to_vec(),
-                distribute_by: [].to_vec(),
-                sort_by: [].to_vec(),
-                having: None,
-                qualify: None,
-            })),
-        }
-    }
-}
-impl From<Statement> for sqlparser::ast::Statement {
-    fn from(value: Statement) -> Self {
-        match value {
-            Statement::Query(query) => {
-                sqlparser::ast::Statement::Query(Box::new(sqlparser::ast::Query {
-                    body: Box::new(sqlparser::ast::SetExpr::from(query.body)),
-                    limit: query.limit.map(sqlparser::ast::Expr::from),
-                    with: None,
-                    order_by: query
-                        .order_by
-                        .iter()
-                        .map(|l| sqlparser::ast::OrderByExpr::from(l.clone()))
-                        .collect(),
-                    locks: [].to_vec(),
-                    fetch: None,
-                    offset: None,
-                }))
-            }
-            _ => sqlparser::ast::Statement::Query(Box::new(sqlparser::ast::Query {
-                body: Box::new(sqlparser::ast::SetExpr::Select(Box::new(
-                    sqlparser::ast::Select {
-                        distinct: false,
-                        top: None,
-                        projection: [].to_vec(),
-                        into: None,
-                        from: [].to_vec(),
-                        lateral_views: [].to_vec(),
-                        selection: None,
-                        group_by: [].to_vec(),
-                        cluster_by: [].to_vec(),
-                        distribute_by: [].to_vec(),
-                        sort_by: [].to_vec(),
-                        having: None,
-                        qualify: None,
-                    },
-                ))),
-
-                limit: None,
-                with: None,
-                order_by: [].to_vec(),
-                locks: [].to_vec(),
-                fetch: None,
-                offset: None,
-            })),
-        }
-    }
-}
 #[derive(NifStruct)]
-//#[rustler(encode)]
 #[module = "SqlParser.Values"]
 #[derive(Clone)]
 pub struct Values {
@@ -391,11 +71,15 @@ pub enum SetOperator {
     Union,
     Except,
     Intersect,
+    Minus,
 }
 #[derive(NifTaggedEnum, Clone)]
 pub enum SetQuantifier {
     All,
     Distinct,
+    ByName,
+    AllByName,
+    DistinctByName,
     None,
 }
 #[derive(NifStruct)]
@@ -467,118 +151,84 @@ mod join_constraints_atoms {
 pub enum JoinConstraintEnum {
     On(Expr),
     Using(Vec<Ident>),
-    Natural(Atom),
-    None(Atom),
+    Marker(Atom),
 }
-impl From<sqlparser::ast::JoinConstraint> for JoinConstraint {
-    fn from(join_constraint: sqlparser::ast::JoinConstraint) -> Self {
-        match join_constraint {
-            sqlparser::ast::JoinConstraint::On(expr) => JoinConstraint {
+impl From<ast::JoinConstraint> for JoinConstraint {
+    fn from(constraint: ast::JoinConstraint) -> Self {
+        use join_constraints_atoms as kind;
+        match constraint {
+            ast::JoinConstraint::On(expr) => Self {
                 constraint: JoinConstraintEnum::On(Expr::new(expr)),
-                kind: join_constraints_atoms::on(),
+                kind: kind::on(),
             },
-            sqlparser::ast::JoinConstraint::Using(ident) => JoinConstraint {
-                constraint: JoinConstraintEnum::Using(
-                    ident.iter().map(|i| Ident::from(i.clone())).collect(),
-                ),
-                kind: join_constraints_atoms::using(),
+            ast::JoinConstraint::Using(names) => Self {
+                constraint: JoinConstraintEnum::Using(names.into_iter().map(Ident::from).collect()),
+                kind: kind::using(),
             },
-            sqlparser::ast::JoinConstraint::Natural => JoinConstraint {
-                constraint: JoinConstraintEnum::Natural(join_constraints_atoms::natural()),
-                kind: join_constraints_atoms::natural(),
+            ast::JoinConstraint::Natural => Self {
+                constraint: JoinConstraintEnum::Marker(kind::natural()),
+                kind: kind::natural(),
             },
-            sqlparser::ast::JoinConstraint::None => JoinConstraint {
-                constraint: JoinConstraintEnum::None(join_constraints_atoms::none()),
-                kind: join_constraints_atoms::none(),
+            ast::JoinConstraint::None => Self {
+                constraint: JoinConstraintEnum::Marker(kind::none()),
+                kind: kind::none(),
+            },
+            ast::JoinConstraint::UsingAlias(..) => Self {
+                constraint: JoinConstraintEnum::Marker(result_atoms::not_implemented()),
+                kind: result_atoms::not_implemented(),
             },
         }
     }
 }
 
 #[derive(NifStruct, Clone)]
-//#[rustler(encode)]
 #[module = "SqlParser.JoinOperator"]
 pub struct JoinOperator {
-    operator: JoinOperatorEnum,
-    kind: Atom,
+    operator: JoinConstraint,
+    kind: JoinKind,
 }
 
-mod join_operator_atoms {
-    rustler::atoms! {
-        inner,
-        left_outer,
-        right_outer,
-        full_outer,
-        cross_join,
-        left_semi,
-        right_semi,
-        left_anti,
-        right_anti,
-        cross_apply,
-        outer_apply
-    }
-}
-#[derive(NifUntaggedEnum, Clone)]
-//#[rustler(encode)]
-pub enum JoinOperatorEnum {
-    Inner(JoinConstraint),
-    LeftOuter(JoinConstraint),
-    RightOuter(JoinConstraint),
-    FullOuter(JoinConstraint),
-    // CrossJoin,
-    LeftSemi(JoinConstraint),
-    RightSemi(JoinConstraint),
-    LeftAnti(JoinConstraint),
-    RightAnti(JoinConstraint),
-    // CrossApply,
-    // OuterApply,
+#[derive(NifTaggedEnum, Clone)]
+enum JoinKind {
+    Inner,
+    LeftOuter,
+    RightOuter,
+    FullOuter,
+    CrossJoin,
+    LeftSemi,
+    RightSemi,
+    LeftAnti,
+    RightAnti,
+    CrossApply,
+    OuterApply,
+    NotImplemented,
 }
 
-impl From<sqlparser::ast::JoinOperator> for JoinOperator {
-    fn from(join_operator: sqlparser::ast::JoinOperator) -> Self {
-        match join_operator {
-            sqlparser::ast::JoinOperator::Inner(constraint) => JoinOperator {
-                kind: join_operator_atoms::inner(),
-                operator: JoinOperatorEnum::Inner(JoinConstraint::from(constraint)),
-            },
-            sqlparser::ast::JoinOperator::LeftOuter(constraint) => JoinOperator {
-                kind: join_operator_atoms::left_outer(),
-                operator: JoinOperatorEnum::LeftOuter(JoinConstraint::from(constraint)),
-            },
-            sqlparser::ast::JoinOperator::RightOuter(constraint) => JoinOperator {
-                kind: join_operator_atoms::right_outer(),
-                operator: JoinOperatorEnum::RightOuter(JoinConstraint::from(constraint)),
-            },
-            sqlparser::ast::JoinOperator::FullOuter(constraint) => JoinOperator {
-                kind: join_operator_atoms::full_outer(),
-                operator: JoinOperatorEnum::FullOuter(JoinConstraint::from(constraint)),
-            },
-            // sqlparser::ast::JoinOperator::CrossJoin => JoinOperator{ operator: JoinOperatorEnum::CrossJoin, },
-            sqlparser::ast::JoinOperator::LeftSemi(constraint) => JoinOperator {
-                kind: join_operator_atoms::left_semi(),
-                operator: JoinOperatorEnum::LeftSemi(JoinConstraint::from(constraint)),
-            },
-            sqlparser::ast::JoinOperator::RightSemi(constraint) => JoinOperator {
-                kind: join_operator_atoms::right_semi(),
-                operator: JoinOperatorEnum::RightSemi(JoinConstraint::from(constraint)),
-            },
-            sqlparser::ast::JoinOperator::LeftAnti(constraint) => JoinOperator {
-                kind: join_operator_atoms::left_anti(),
-                operator: JoinOperatorEnum::LeftAnti(JoinConstraint::from(constraint)),
-            },
-            sqlparser::ast::JoinOperator::RightAnti(constraint) => JoinOperator {
-                kind: join_operator_atoms::right_anti(),
-                operator: JoinOperatorEnum::RightAnti(JoinConstraint::from(constraint)),
-            },
-            _ => todo!(),
-            // sqlparser::ast::JoinOperator::CrossApply => JoinOperator{ operator: JoinOperatorEnum::CrossApply, },
-            // sqlparser::ast::JoinOperator::OuterApply => JoinOperator{ operator: JoinOperatorEnum::OuterApply },
+impl From<ast::JoinOperator> for JoinOperator {
+    fn from(join: ast::JoinOperator) -> Self {
+        use ast::JoinOperator as Op;
+        let (kind, constraint) = match join {
+            Op::Join(c) | Op::Inner(c) => (JoinKind::Inner, c),
+            Op::Left(c) | Op::LeftOuter(c) => (JoinKind::LeftOuter, c),
+            Op::Right(c) | Op::RightOuter(c) => (JoinKind::RightOuter, c),
+            Op::FullOuter(c) => (JoinKind::FullOuter, c),
+            Op::CrossJoin(c) => (JoinKind::CrossJoin, c),
+            Op::LeftSemi(c) | Op::Semi(c) => (JoinKind::LeftSemi, c),
+            Op::RightSemi(c) => (JoinKind::RightSemi, c),
+            Op::LeftAnti(c) | Op::Anti(c) => (JoinKind::LeftAnti, c),
+            Op::RightAnti(c) => (JoinKind::RightAnti, c),
+            Op::CrossApply => (JoinKind::CrossApply, ast::JoinConstraint::None),
+            Op::OuterApply => (JoinKind::OuterApply, ast::JoinConstraint::None),
+            _ => (JoinKind::NotImplemented, ast::JoinConstraint::None),
+        };
+        Self {
+            kind,
+            operator: constraint.into(),
         }
     }
 }
 
 #[derive(NifUntaggedEnum, Clone)]
-//#[rustler(encode)]
 pub enum SelectItem {
     Wildcard(Wildcard),
     UnnamedExpr(Expr),
@@ -603,16 +253,15 @@ pub struct TableWithJoins {
     pub joins: Vec<Join>,
 }
 impl TableWithJoins {
-    pub fn new(ast: &sqlparser::ast::TableWithJoins) -> Self {
-        let relation = TableFactor::from(ast.relation.clone());
+    fn new(ast: ast::TableWithJoins) -> Self {
         Self {
-            relation,
+            relation: ast.relation.into(),
             joins: ast
                 .joins
-                .iter()
+                .into_iter()
                 .map(|j| Join {
-                    join_operator: JoinOperator::from(j.join_operator.clone()),
-                    relation: TableFactor::from(j.relation.clone()),
+                    join_operator: j.join_operator.into(),
+                    relation: j.relation.into(),
                 })
                 .collect(),
         }
@@ -626,11 +275,33 @@ pub struct Ident {
     pub quote_style: Option<String>,
 }
 
-impl From<sqlparser::ast::Ident> for Ident {
-    fn from(ident: sqlparser::ast::Ident) -> Self {
-        Self {
-            value: ident.to_string(),
-            quote_style: ident.quote_style.map(|s| s.to_string()),
+impl From<ast::Ident> for Ident {
+    fn from(ident: ast::Ident) -> Self {
+        match ident.quote_style {
+            Some(quote) => Self {
+                value: ident.to_string(),
+                quote_style: Some(quote.to_string()),
+            },
+            None => Self {
+                value: ident.value,
+                quote_style: None,
+            },
+        }
+    }
+}
+
+impl From<ast::ObjectName> for Ident {
+    fn from(name: ast::ObjectName) -> Self {
+        // USING columns are single identifiers in the Elixir AST.
+        match name.0.as_slice() {
+            [ast::ObjectNamePart::Identifier(ident)] => Self {
+                value: ident.to_string(),
+                quote_style: ident.quote_style.map(|quote| quote.to_string()),
+            },
+            _ => Self {
+                value: name.to_string(),
+                quote_style: None,
+            },
         }
     }
 }
@@ -648,26 +319,26 @@ pub enum TableFactor {
     NotImplemented(Atom),
 }
 
-impl From<sqlparser::ast::TableFactor> for TableFactor {
-    fn from(table_factor: sqlparser::ast::TableFactor) -> Self {
+impl From<ast::TableFactor> for TableFactor {
+    fn from(table_factor: ast::TableFactor) -> Self {
         match table_factor {
-            sqlparser::ast::TableFactor::Table { name, .. } => TableFactor::Table(Table {
-                name: ObjectName {
-                    names: name.0.iter().map(|p| Ident::from(p.clone())).collect(),
-                },
-            }),
-            sqlparser::ast::TableFactor::NestedJoin { .. } => {
-                TableFactor::NotImplemented(result_atoms::not_implemented())
+            ast::TableFactor::Table { name, .. } => {
+                let names = name
+                    .0
+                    .into_iter()
+                    .map(|part| match part {
+                        ast::ObjectNamePart::Identifier(ident) => Some(ident.into()),
+                        ast::ObjectNamePart::Function(_) => None,
+                    })
+                    .collect::<Option<Vec<_>>>();
+                match names {
+                    Some(names) => Self::Table(Table {
+                        name: ObjectName { names },
+                    }),
+                    None => Self::NotImplemented(result_atoms::not_implemented()),
+                }
             }
-            sqlparser::ast::TableFactor::Derived { .. } => {
-                TableFactor::NotImplemented(result_atoms::not_implemented())
-            }
-            sqlparser::ast::TableFactor::TableFunction { .. } => {
-                TableFactor::NotImplemented(result_atoms::not_implemented())
-            }
-            sqlparser::ast::TableFactor::UNNEST { .. } => {
-                TableFactor::NotImplemented(result_atoms::not_implemented())
-            }
+            _ => Self::NotImplemented(result_atoms::not_implemented()),
         }
     }
 }
@@ -739,7 +410,7 @@ impl From<sqlparser::ast::BinaryOperator> for BinaryOperator {
             sqlparser::ast::BinaryOperator::PGRegexIMatch => Self::PGRegexIMatch,
             sqlparser::ast::BinaryOperator::PGRegexNotMatch => Self::PGRegexNotMatch,
             sqlparser::ast::BinaryOperator::PGRegexNotIMatch => Self::PGRegexNotIMatch,
-            sqlparser::ast::BinaryOperator::PGCustomBinaryOperator(_) => Self::NotImplemented,
+            _ => Self::NotImplemented,
         }
     }
 }
@@ -755,6 +426,7 @@ pub enum UnaryOperator {
     PGPostfixFactorial, //=> "!",
     PGPrefixFactorial,  //=> "!!",
     PGAbs,              //=> "@",
+    NotImplemented,
 }
 impl From<sqlparser::ast::UnaryOperator> for UnaryOperator {
     fn from(op: sqlparser::ast::UnaryOperator) -> Self {
@@ -762,12 +434,13 @@ impl From<sqlparser::ast::UnaryOperator> for UnaryOperator {
             sqlparser::ast::UnaryOperator::Plus => Self::Plus,
             sqlparser::ast::UnaryOperator::Minus => Self::Minus,
             sqlparser::ast::UnaryOperator::Not => Self::Not,
-            sqlparser::ast::UnaryOperator::PGBitwiseNot => Self::PGBitwiseNot,
+            sqlparser::ast::UnaryOperator::BitwiseNot => Self::PGBitwiseNot,
             sqlparser::ast::UnaryOperator::PGSquareRoot => Self::PGSquareRoot,
             sqlparser::ast::UnaryOperator::PGCubeRoot => Self::PGCubeRoot,
             sqlparser::ast::UnaryOperator::PGPostfixFactorial => Self::PGPostfixFactorial,
             sqlparser::ast::UnaryOperator::PGPrefixFactorial => Self::PGPrefixFactorial,
             sqlparser::ast::UnaryOperator::PGAbs => Self::PGAbs,
+            _ => Self::NotImplemented,
         }
     }
 }
@@ -825,45 +498,27 @@ pub struct Null {}
 #[derive(Clone)]
 pub enum Value {
     Number(Number),
-    SingleQuotedString(String),
-    // DollarQuotedString(DollarQuotedString),
-    EscapedStringLiteral(String),
-    NationalStringLiteral(String),
-    HexStringLiteral(String),
-    DoubleQuotedString(String),
+    String(String),
     Boolean(Boolean),
     Null(Null),
-    Placeholder(String),
-    UnQuotedString(String),
     NotImplemented(Atom),
 }
-impl From<sqlparser::ast::Value> for Value {
-    fn from(value: sqlparser::ast::Value) -> Self {
+impl From<ast::Value> for Value {
+    fn from(value: ast::Value) -> Self {
         match value {
-            sqlparser::ast::Value::Number(num, long) => Self::Number(Number { value: num, long }),
-            sqlparser::ast::Value::SingleQuotedString(string) => Self::SingleQuotedString(string),
-            sqlparser::ast::Value::DollarQuotedString(_dollar_quoted_string) => {
-                Self::NotImplemented(result_atoms::not_implemented())
-            }
-            sqlparser::ast::Value::EscapedStringLiteral(string) => {
-                Self::EscapedStringLiteral(string)
-            }
-            sqlparser::ast::Value::NationalStringLiteral(string) => {
-                Self::NationalStringLiteral(string)
-            }
-            sqlparser::ast::Value::HexStringLiteral(string) => Self::HexStringLiteral(string),
-            sqlparser::ast::Value::DoubleQuotedString(string) => Self::DoubleQuotedString(string),
-            sqlparser::ast::Value::Boolean(boolean) => Self::Boolean(Boolean { value: boolean }),
-            sqlparser::ast::Value::Null => Self::Null(Null {}),
-            sqlparser::ast::Value::Placeholder(placeholder) => Self::Placeholder(placeholder),
-            sqlparser::ast::Value::UnQuotedString(string) => Self::UnQuotedString(string),
+            ast::Value::Number(value, long) => Self::Number(Number { value, long }),
+            ast::Value::Boolean(value) => Self::Boolean(Boolean { value }),
+            ast::Value::Null => Self::Null(Null {}),
+            ast::Value::Placeholder(value) => Self::String(value),
+            other => match other.into_string() {
+                Some(value) => Self::String(value),
+                None => Self::NotImplemented(result_atoms::not_implemented()),
+            },
         }
     }
 }
 
-#[derive(NifStruct)]
-//#[rustler(encode)]
-#[derive(Clone)]
+#[derive(NifStruct, Clone)]
 #[module = "SqlParser.InList"]
 pub struct InList {
     expr: Box<Expr>,
@@ -939,16 +594,8 @@ pub enum ExprEnum {
     CompositeAccess(CompositeAccess),
 
     UnaryOp(UnaryOp),
-    IsFalse(Box<Expr>),
-    IsNotFalse(Box<Expr>),
-    IsTrue(Box<Expr>),
-    IsNotTrue(Box<Expr>),
-    IsNull(Box<Expr>),
-    IsNotNull(Box<Expr>),
-    IsUnknown(Box<Expr>),
-    IsNotUnknown(Box<Expr>),
-    // IsDistinctFrom(Box<Expr>, Box<Expr>),
-    // IsNotDistinctFrom(Box<Expr>, Box<Expr>),
+    // The enclosing Expr.type distinguishes predicates, parentheses and quantifiers.
+    Wrapped(Box<Expr>),
     InList(InList),
     InSubquery(InSubquery),
     InUnnest(InUnnest),
@@ -957,9 +604,6 @@ pub enum ExprEnum {
     Like(Like),
     ILike(ILike),
     SimilarTo(SimilarTo),
-    AnyOp(Box<Expr>),
-    AllOp(Box<Expr>),
-    Nested(Box<Expr>),
     Value(Value),
     NotImplemented(Atom),
 }
@@ -972,221 +616,202 @@ pub struct Expr {
 }
 
 impl Expr {
-    pub fn new(ast: sqlparser::ast::Expr) -> Self {
-        match ast {
-            sqlparser::ast::Expr::Identifier(ident) => Expr {
-                r#type: type_atoms::identifier(),
-                value: ExprEnum::Identifier(Ident::from(ident)),
+    fn wrapped(kind: Atom, expr: ast::Expr) -> Self {
+        Self {
+            r#type: kind,
+            value: ExprEnum::Wrapped(Box::new(Self::new(expr))),
+        }
+    }
+
+    fn binary(left: ast::Expr, op: ast::BinaryOperator, right: Expr) -> Self {
+        Self {
+            r#type: type_atoms::binary_op(),
+            value: ExprEnum::BinaryOp(BinaryOp {
+                left: Box::new(Self::new(left)),
+                op: op.into(),
+                right: Box::new(right),
+            }),
+        }
+    }
+
+    fn unsupported() -> Self {
+        Self {
+            r#type: result_atoms::not_implemented(),
+            value: ExprEnum::NotImplemented(result_atoms::not_implemented()),
+        }
+    }
+
+    fn new(expr: ast::Expr) -> Self {
+        use ast::Expr as E;
+        use type_atoms as kind;
+
+        match expr {
+            E::Identifier(ident) => Self {
+                r#type: kind::identifier(),
+                value: ExprEnum::Identifier(ident.into()),
             },
-            sqlparser::ast::Expr::CompoundIdentifier(idents) => Expr {
-                r#type: type_atoms::compound_identifier(),
-                value: ExprEnum::CompoundIdentifier(
-                    idents.iter().map(|p| Ident::from(p.clone())).collect(),
-                ),
+            E::CompoundIdentifier(idents) => Self {
+                r#type: kind::compound_identifier(),
+                value: ExprEnum::CompoundIdentifier(idents.into_iter().map(Ident::from).collect()),
             },
-            sqlparser::ast::Expr::CompositeAccess { expr, key } => Expr {
-                r#type: type_atoms::composite_access(),
-                value: ExprEnum::CompositeAccess(CompositeAccess {
-                    expr: Box::new(Expr::new(*expr)),
-                    key: Ident::from(key),
-                }),
-            },
-            sqlparser::ast::Expr::IsFalse(expr) => Expr {
-                r#type: type_atoms::is_false(),
-                value: ExprEnum::IsFalse(Box::new(Expr::new(*expr))),
-            },
-            sqlparser::ast::Expr::IsNotFalse(expr) => Expr {
-                r#type: type_atoms::is_not_false(),
-                value: ExprEnum::IsNotFalse(Box::new(Expr::new(*expr))),
-            },
-            sqlparser::ast::Expr::IsTrue(expr) => Expr {
-                r#type: type_atoms::is_true(),
-                value: ExprEnum::IsTrue(Box::new(Expr::new(*expr))),
-            },
-            sqlparser::ast::Expr::IsNotTrue(expr) => Expr {
-                r#type: type_atoms::is_not_true(),
-                value: ExprEnum::IsNotTrue(Box::new(Expr::new(*expr))),
-            },
-            sqlparser::ast::Expr::IsNull(expr) => Expr {
-                r#type: type_atoms::is_null(),
-                value: ExprEnum::IsNull(Box::new(Expr::new(*expr))),
-            },
-            sqlparser::ast::Expr::IsNotNull(expr) => Expr {
-                r#type: type_atoms::is_not_null(),
-                value: ExprEnum::IsNotNull(Box::new(Expr::new(*expr))),
-            },
-            sqlparser::ast::Expr::IsUnknown(expr) => Expr {
-                r#type: type_atoms::is_unknown(),
-                value: ExprEnum::IsUnknown(Box::new(Expr::new(*expr))),
-            },
-            sqlparser::ast::Expr::IsNotUnknown(expr) => Expr {
-                r#type: type_atoms::is_not_unknown(),
-                value: ExprEnum::IsNotUnknown(Box::new(Expr::new(*expr))),
-            },
-            sqlparser::ast::Expr::InList {
+            E::CompoundFieldAccess { root, access_chain } => {
+                let mut expr = Self::new(*root);
+                for access in access_chain {
+                    let ast::AccessExpr::Dot(E::Identifier(key)) = access else {
+                        return Self::unsupported();
+                    };
+                    expr = Self {
+                        r#type: kind::composite_access(),
+                        value: ExprEnum::CompositeAccess(CompositeAccess {
+                            expr: Box::new(expr),
+                            key: key.into(),
+                        }),
+                    };
+                }
+                expr
+            }
+            E::IsFalse(expr) => Self::wrapped(kind::is_false(), *expr),
+            E::IsNotFalse(expr) => Self::wrapped(kind::is_not_false(), *expr),
+            E::IsTrue(expr) => Self::wrapped(kind::is_true(), *expr),
+            E::IsNotTrue(expr) => Self::wrapped(kind::is_not_true(), *expr),
+            E::IsNull(expr) => Self::wrapped(kind::is_null(), *expr),
+            E::IsNotNull(expr) => Self::wrapped(kind::is_not_null(), *expr),
+            E::IsUnknown(expr) => Self::wrapped(kind::is_unknown(), *expr),
+            E::IsNotUnknown(expr) => Self::wrapped(kind::is_not_unknown(), *expr),
+            E::Nested(expr) => Self::wrapped(kind::nested(), *expr),
+            E::In {
                 expr,
-                list,
+                target,
                 negated,
-            } => Expr {
-                r#type: type_atoms::in_list(),
-                value: ExprEnum::InList(InList {
-                    expr: Box::new(Expr::new(*expr)),
-                    list: list.iter().map(|p| Expr::new(p.clone())).collect(),
-                    negated,
-                }),
-            },
-            sqlparser::ast::Expr::InSubquery {
-                expr,
-                subquery,
-                negated,
-            } => Expr {
-                r#type: type_atoms::in_subquery(),
-                value: ExprEnum::InSubquery(InSubquery {
-                    expr: Box::new(Expr::new(*expr)),
-                    subquery: Box::new(Query::new(*subquery)),
-                    negated,
-                }),
-            },
-            sqlparser::ast::Expr::InUnnest {
-                expr,
-                array_expr,
-                negated,
-            } => Expr {
-                r#type: type_atoms::in_subquery(),
-                value: ExprEnum::InUnnest(InUnnest {
-                    expr: Box::new(Expr::new(*expr)),
-                    array_expr: Box::new(Expr::new(*array_expr)),
-                    negated,
-                }),
-            },
-            sqlparser::ast::Expr::Between {
+                ..
+            } => {
+                let expr = Box::new(Self::new(*expr));
+                match target {
+                    ast::InTarget::List(list) => Self {
+                        r#type: kind::in_list(),
+                        value: ExprEnum::InList(InList {
+                            expr,
+                            list: list.into_iter().map(Self::new).collect(),
+                            negated,
+                        }),
+                    },
+                    ast::InTarget::Subquery(query) => Self {
+                        r#type: kind::in_subquery(),
+                        value: ExprEnum::InSubquery(InSubquery {
+                            expr,
+                            subquery: Box::new(Query::new(*query)),
+                            negated,
+                        }),
+                    },
+                    ast::InTarget::Unnest(array) => Self {
+                        r#type: kind::in_unnest(),
+                        value: ExprEnum::InUnnest(InUnnest {
+                            expr,
+                            array_expr: Box::new(Self::new(*array)),
+                            negated,
+                        }),
+                    },
+                    ast::InTarget::Table { .. } => Self::unsupported(),
+                }
+            }
+            E::Between {
                 expr,
                 negated,
                 low,
                 high,
-            } => Expr {
-                r#type: type_atoms::in_subquery(),
+            } => Self {
+                r#type: kind::between(),
                 value: ExprEnum::Between(Between {
-                    expr: Box::new(Expr::new(*expr)),
+                    expr: Box::new(Self::new(*expr)),
                     negated,
-                    low: Box::new(Expr::new(*low)),
-                    high: Box::new(Expr::new(*high)),
+                    low: Box::new(Self::new(*low)),
+                    high: Box::new(Self::new(*high)),
                 }),
             },
-            sqlparser::ast::Expr::BinaryOp { left, op, right } => Expr {
-                r#type: type_atoms::binary_op(),
-                value: ExprEnum::BinaryOp(BinaryOp {
-                    left: Box::new(Expr::new(*left)),
-                    op: op.into(),
-                    right: Box::new(Expr::new(*right)),
-                }),
-            },
-            sqlparser::ast::Expr::Like {
+            E::BinaryOp { left, op, right } => Self::binary(*left, op, Self::new(*right)),
+            // Keep the quantifier on the right operand in the Elixir AST.
+            E::AnyOp {
+                left,
+                compare_op,
+                right,
+                ..
+            } => Self::binary(*left, compare_op, Self::wrapped(kind::any_op(), *right)),
+            E::AllOp {
+                left,
+                compare_op,
+                right,
+            } => Self::binary(*left, compare_op, Self::wrapped(kind::all_op(), *right)),
+            E::Like {
                 negated,
                 expr,
                 pattern,
                 escape_char,
-            } => Expr {
-                r#type: type_atoms::like(),
+                any: false,
+            } => Self {
+                r#type: kind::like(),
                 value: ExprEnum::Like(Like {
-                    expr: Box::new(Expr::new(*expr)),
+                    expr: Box::new(Self::new(*expr)),
                     negated,
-                    pattern: Box::new(Expr::new(*pattern)),
-                    escape_char: escape_char.map(|c| c.to_string()),
+                    pattern: Box::new(Self::new(*pattern)),
+                    escape_char: escape_char.map(|e| escape_string(*e)),
                 }),
             },
-            sqlparser::ast::Expr::ILike {
+            E::ILike {
                 negated,
                 expr,
                 pattern,
                 escape_char,
-            } => Expr {
-                r#type: type_atoms::ilike(),
+                any: false,
+            } => Self {
+                r#type: kind::ilike(),
                 value: ExprEnum::ILike(ILike {
-                    expr: Box::new(Expr::new(*expr)),
+                    expr: Box::new(Self::new(*expr)),
                     negated,
-                    pattern: Box::new(Expr::new(*pattern)),
-                    escape_char: escape_char.map(|c| c.to_string()),
+                    pattern: Box::new(Self::new(*pattern)),
+                    escape_char: escape_char.map(|e| escape_string(*e)),
                 }),
             },
-            sqlparser::ast::Expr::SimilarTo {
+            E::SimilarTo {
                 negated,
                 expr,
                 pattern,
                 escape_char,
-            } => Expr {
-                r#type: type_atoms::similar_to(),
+            } => Self {
+                r#type: kind::similar_to(),
                 value: ExprEnum::SimilarTo(SimilarTo {
-                    expr: Box::new(Expr::new(*expr)),
+                    expr: Box::new(Self::new(*expr)),
                     negated,
-                    pattern: Box::new(Expr::new(*pattern)),
-                    escape_char: escape_char.map(|c| c.to_string()),
+                    pattern: Box::new(Self::new(*pattern)),
+                    escape_char: escape_char.map(|e| escape_string(*e)),
                 }),
             },
-            sqlparser::ast::Expr::AnyOp(expr) => Expr {
-                r#type: type_atoms::any_op(),
-                value: ExprEnum::AnyOp(Box::new(Expr::new(*expr))),
-            },
-            sqlparser::ast::Expr::AllOp(expr) => Expr {
-                r#type: type_atoms::all_op(),
-                value: ExprEnum::AllOp(Box::new(Expr::new(*expr))),
-            },
-            sqlparser::ast::Expr::Nested(expr) => Expr {
-                r#type: type_atoms::nested(),
-                value: ExprEnum::Nested(Box::new(Expr::new(*expr))),
-            },
-            sqlparser::ast::Expr::UnaryOp { op, expr } => Expr {
-                r#type: type_atoms::unary_op(),
+            E::UnaryOp { op, expr } => Self {
+                r#type: kind::unary_op(),
                 value: ExprEnum::UnaryOp(UnaryOp {
                     op: op.into(),
-                    expr: Box::new(Expr::new(*expr)),
+                    expr: Box::new(Self::new(*expr)),
                 }),
             },
-            sqlparser::ast::Expr::Value(value) => Expr {
-                r#type: type_atoms::value(),
-                value: ExprEnum::Value(value.into()),
+            E::Value(value) => Self {
+                r#type: kind::value(),
+                value: ExprEnum::Value(value.value.into()),
             },
-            sqlparser::ast::Expr::SafeCast { .. }
-            | sqlparser::ast::Expr::TryCast { .. }
-            | sqlparser::ast::Expr::Cast { .. }
-            | sqlparser::ast::Expr::JsonAccess { .. }
-            | sqlparser::ast::Expr::IsDistinctFrom(_, _)
-            | sqlparser::ast::Expr::AtTimeZone { .. }
-            | sqlparser::ast::Expr::Extract { .. }
-            | sqlparser::ast::Expr::Ceil { .. }
-            | sqlparser::ast::Expr::Floor { .. }
-            | sqlparser::ast::Expr::Position { .. }
-            | sqlparser::ast::Expr::Substring { .. }
-            | sqlparser::ast::Expr::Trim { .. }
-            | sqlparser::ast::Expr::Overlay { .. }
-            | sqlparser::ast::Expr::Collate { .. }
-            | sqlparser::ast::Expr::TypedString { .. }
-            | sqlparser::ast::Expr::MapAccess { .. }
-            | sqlparser::ast::Expr::Function(_)
-            | sqlparser::ast::Expr::AggregateExpressionWithFilter { .. }
-            | sqlparser::ast::Expr::Case { .. }
-            | sqlparser::ast::Expr::Exists { .. }
-            | sqlparser::ast::Expr::Subquery { .. }
-            | sqlparser::ast::Expr::ArraySubquery(_)
-            | sqlparser::ast::Expr::ListAgg(_)
-            | sqlparser::ast::Expr::ArrayAgg(_)
-            | sqlparser::ast::Expr::GroupingSets(_)
-            | sqlparser::ast::Expr::Cube(_)
-            | sqlparser::ast::Expr::Rollup(_)
-            | sqlparser::ast::Expr::Tuple(_)
-            | sqlparser::ast::Expr::ArrayIndex { .. }
-            | sqlparser::ast::Expr::Array(_)
-            | sqlparser::ast::Expr::Interval { .. }
-            | sqlparser::ast::Expr::MatchAgainst { .. }
-            | sqlparser::ast::Expr::IsNotDistinctFrom(_, _) => Expr {
-                r#type: result_atoms::not_implemented(),
-                value: ExprEnum::NotImplemented(result_atoms::not_implemented()),
-            },
+            _ => Self::unsupported(),
         }
     }
 }
+
+fn escape_string(expr: ast::Expr) -> String {
+    match expr {
+        ast::Expr::Value(ast::ValueWithSpan {
+            value: ast::Value::SingleQuotedString(s),
+            ..
+        }) => s,
+        other => other.to_string(),
+    }
+}
+
 #[derive(NifStruct)]
-// #[rustler(encode)]
 #[module = "SqlParser.Select"]
 #[derive(Clone)]
 pub struct Select {
@@ -1205,49 +830,46 @@ pub struct Select {
     // pub qualify: Option<Expr>,
 }
 impl Select {
-    pub fn new(ast: sqlparser::ast::Select) -> Self {
+    fn new(select: ast::Select) -> Self {
         Self {
-            distinct: ast.distinct,
-            projection: ast
+            distinct: matches!(
+                select.distinct,
+                Some(ast::Distinct::Distinct | ast::Distinct::On(_))
+            ),
+            projection: select
                 .projection
-                .iter()
-                .map(|p| match p {
-                    sqlparser::ast::SelectItem::Wildcard(_wildcard) => {
-                        SelectItem::Wildcard(Wildcard::new())
-                    }
-                    sqlparser::ast::SelectItem::UnnamedExpr(expr) => {
-                        SelectItem::UnnamedExpr(Expr::new(expr.clone()))
-                    }
-                    sqlparser::ast::SelectItem::ExprWithAlias { expr, alias } => {
+                .into_iter()
+                .map(|item| match item {
+                    ast::SelectItem::Wildcard(_) => SelectItem::Wildcard(Wildcard::new()),
+                    ast::SelectItem::UnnamedExpr(expr) => SelectItem::UnnamedExpr(Expr::new(expr)),
+                    ast::SelectItem::ExprWithAlias { expr, alias } => {
                         SelectItem::ExprWithAlias(ExprWithAlias {
-                            expr: Expr::new(expr.clone()),
-                            alias: Ident::from(alias.clone()),
+                            expr: Expr::new(expr),
+                            alias: alias.into(),
                         })
                     }
-                    sqlparser::ast::SelectItem::QualifiedWildcard(_, _) => {
-                        SelectItem::NotImplemented(result_atoms::not_implemented())
-                    }
+                    _ => SelectItem::NotImplemented(result_atoms::not_implemented()),
                 })
                 .collect(),
-            from: ast.from.iter().map(TableWithJoins::new).collect(),
-            selection: ast.selection.map(Expr::new),
-            group_by: ast
-                .group_by
-                .iter()
-                .map(|expr| Expr::new(expr.clone()))
-                .collect(),
-            sort_by: ast
+            from: select.from.into_iter().map(TableWithJoins::new).collect(),
+            selection: select.selection.map(Expr::new),
+            group_by: match select.group_by {
+                ast::GroupByExpr::Expressions(exprs, _) => {
+                    exprs.into_iter().map(Expr::new).collect()
+                }
+                ast::GroupByExpr::All(_) => vec![Expr::unsupported()],
+            },
+            sort_by: select
                 .sort_by
-                .iter()
-                .map(|expr| Expr::new(expr.clone()))
+                .into_iter()
+                .map(|sort| Expr::new(sort.expr))
                 .collect(),
-            having: ast.having.map(Expr::new),
+            having: select.having.map(Expr::new),
         }
     }
 }
 
 #[derive(Clone, NifStruct)]
-//#[rustler(encode)]
 #[module = "SqlParser.Offset"]
 pub struct Offset {
     pub value: Expr,
@@ -1283,76 +905,100 @@ pub enum OffsetRows {
     Rows,
 }
 
-impl From<sqlparser::ast::SetExpr> for SetExpr {
-    fn from(set_expr: sqlparser::ast::SetExpr) -> Self {
+impl From<ast::SetExpr> for SetExpr {
+    fn from(set_expr: ast::SetExpr) -> Self {
         match set_expr {
-            sqlparser::ast::SetExpr::Select(select) => SetExpr::Select(Select::new(*select)),
-            sqlparser::ast::SetExpr::Query(query) => SetExpr::Query(Box::new(Query::new(*query))),
-            sqlparser::ast::SetExpr::Values(values) => SetExpr::Values(Values {
+            ast::SetExpr::Select(select) => Self::Select(Select::new(*select)),
+            ast::SetExpr::Query(query) => Self::Query(Box::new(Query::new(*query))),
+            ast::SetExpr::Values(values) => Self::Values(Values {
                 rows: values
                     .rows
-                    .iter()
-                    .map(|row| row.iter().map(|expr| Expr::new(expr.clone())).collect())
+                    .into_iter()
+                    .map(|row| row.content.into_iter().map(Expr::new).collect())
                     .collect(),
                 explicit_row: values.explicit_row,
             }),
-            sqlparser::ast::SetExpr::SetOperation {
+            ast::SetExpr::SetOperation {
                 op,
                 set_quantifier,
                 left,
                 right,
-            } => SetExpr::SetOperation(SetOperation {
+            } => Self::SetOperation(SetOperation {
                 op: match op {
-                    sqlparser::ast::SetOperator::Union => SetOperator::Union,
-                    sqlparser::ast::SetOperator::Except => SetOperator::Except,
-                    sqlparser::ast::SetOperator::Intersect => SetOperator::Intersect,
+                    ast::SetOperator::Union => SetOperator::Union,
+                    ast::SetOperator::Except => SetOperator::Except,
+                    ast::SetOperator::Intersect => SetOperator::Intersect,
+                    ast::SetOperator::Minus => SetOperator::Minus,
                 },
                 set_quantifier: match set_quantifier {
-                    sqlparser::ast::SetQuantifier::All => SetQuantifier::All,
-                    sqlparser::ast::SetQuantifier::Distinct => SetQuantifier::Distinct,
-                    sqlparser::ast::SetQuantifier::None => SetQuantifier::None,
+                    ast::SetQuantifier::All => SetQuantifier::All,
+                    ast::SetQuantifier::Distinct => SetQuantifier::Distinct,
+                    ast::SetQuantifier::ByName => SetQuantifier::ByName,
+                    ast::SetQuantifier::AllByName => SetQuantifier::AllByName,
+                    ast::SetQuantifier::DistinctByName => SetQuantifier::DistinctByName,
+                    ast::SetQuantifier::None => SetQuantifier::None,
                 },
                 left: Box::new((*left).into()),
                 right: Box::new((*right).into()),
             }),
-            sqlparser::ast::SetExpr::Insert(_) | sqlparser::ast::SetExpr::Table(_) => {
-                SetExpr::NotImplemented(result_atoms::not_implemented())
-            }
+            _ => Self::NotImplemented(result_atoms::not_implemented()),
         }
     }
 }
 
 impl Query {
-    pub fn new(ast: sqlparser::ast::Query) -> Self {
-        Self {
-            body: (*ast.body).into(),
-            order_by: ast
-                .order_by
-                .iter()
-                .map(|order_by_expr| OrderByExpr {
-                    expr: Expr::new(order_by_expr.expr.clone()),
-                    asc: order_by_expr.asc,
-                    nulls_first: order_by_expr.nulls_first,
-                })
-                .collect(),
-            limit: ast.limit.map(Expr::new),
-            offset: match ast.offset {
-                Some(offset) => Some(Offset {
-                    value: Expr::new(offset.value),
-                    rows: match offset.rows {
-                        sqlparser::ast::OffsetRows::None => OffsetRows::None,
-                        sqlparser::ast::OffsetRows::Row => OffsetRows::Row,
-                        sqlparser::ast::OffsetRows::Rows => OffsetRows::Rows,
-                    },
+    fn new(query: ast::Query) -> Self {
+        let (limit, offset) = match query.limit_clause {
+            Some(ast::LimitClause::LimitOffset { limit, offset, .. }) => (limit, offset),
+            Some(ast::LimitClause::OffsetCommaLimit { offset, limit }) => (
+                Some(limit),
+                Some(ast::Offset {
+                    value: offset,
+                    rows: ast::OffsetRows::None,
                 }),
-                None => None,
+            ),
+            None => (None, None),
+        };
+        Self {
+            body: (*query.body).into(),
+            order_by: match query.order_by.map(|order| order.kind) {
+                Some(ast::OrderByKind::Expressions(exprs)) => exprs
+                    .into_iter()
+                    .map(|order| OrderByExpr::new(Expr::new(order.expr), order.options))
+                    .collect(),
+                Some(ast::OrderByKind::All(options)) => {
+                    vec![OrderByExpr::new(Expr::unsupported(), options)]
+                }
+                None => Vec::new(),
             },
+            limit: limit.map(Expr::new),
+            offset: offset.map(|offset| Offset {
+                value: Expr::new(offset.value),
+                rows: match offset.rows {
+                    ast::OffsetRows::None => OffsetRows::None,
+                    ast::OffsetRows::Row => OffsetRows::Row,
+                    ast::OffsetRows::Rows => OffsetRows::Rows,
+                },
+            }),
+        }
+    }
+}
+
+impl OrderByExpr {
+    fn new(expr: Expr, options: ast::OrderByOptions) -> Self {
+        Self {
+            expr,
+            asc: match options.sort {
+                Some(ast::OrderBySort::Asc) => Some(true),
+                Some(ast::OrderBySort::Desc) => Some(false),
+                _ => None,
+            },
+            nulls_first: options.nulls_first,
         }
     }
 }
 
 #[derive(Clone, NifUntaggedEnum)]
-// #[rustler(encode)]
 pub enum Statement {
     Query(Query),
     NotImplemented(Atom),

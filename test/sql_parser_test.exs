@@ -2,12 +2,59 @@ defmodule SqlParserTest do
   use ExUnit.Case
   doctest SqlParser
 
-  # test "to_sql" do
-  #   # WHERE b.a = d
-  #   sql = "SELECT * FROM a JOIN b on a.id = b.a_id WHERE b.a = d"
-  #   {:ok, statements} = SqlParser.parse(sql) |> IO.inspect
-  #   assert {:ok, sql} == SqlParser.to_sql(%SqlParser.Document{statements: statements} , dialect: :postgres)
-  # end
+  test "preserves join constraints, ordering and pagination when converting back to SQL" do
+    sql =
+      "SELECT DISTINCT a.id AS key_id FROM app.a JOIN b ON a.id = b.a_id " <>
+        "WHERE b.x IS NOT NULL GROUP BY a.id ORDER BY a.id DESC NULLS LAST LIMIT 5 OFFSET 2 ROWS"
+
+    assert {:ok, [query]} = SqlParser.parse(sql, :postgres)
+    assert [%SqlParser.OrderByExpr{asc: false, nulls_first: false}] = query.order_by
+
+    assert %SqlParser.Offset{rows: :rows, value: %{value: %SqlParser.Number{value: "2"}}} =
+             query.offset
+
+    assert {:ok, ^sql} = SqlParser.to_sql(%SqlParser.Document{statements: [query]})
+  end
+
+  test "MySQL LIMIT offset, count keeps the two operands in the correct order" do
+    assert {:ok, [query]} = SqlParser.parse("SELECT * FROM t LIMIT 2, 5", :mysql)
+    assert %SqlParser.Expr{value: %SqlParser.Number{value: "5"}} = query.limit
+
+    assert %SqlParser.Offset{rows: :none, value: %{value: %SqlParser.Number{value: "2"}}} =
+             query.offset
+  end
+
+  test "quantifiers remain on the right side of comparisons" do
+    for {sql, kind} <- [{"x = ANY(y)", :any_op}, {"x > ALL(y)", :all_op}] do
+      assert {:ok, [query]} = SqlParser.parse("SELECT * FROM t WHERE " <> sql, :postgres)
+
+      assert %SqlParser.BinaryOp{
+               left: %{value: %SqlParser.Ident{value: "x"}},
+               right: %SqlParser.Expr{type: ^kind, value: %{value: %SqlParser.Ident{value: "y"}}}
+             } = query.body.selection.value
+    end
+  end
+
+  test "round-trips predicates, joins and value rows" do
+    for sql <- [
+          "SELECT * FROM a LEFT JOIN b USING (id) WHERE id IN (1, 2)",
+          "SELECT * FROM a CROSS JOIN b WHERE a.id IN (SELECT id FROM c)",
+          "SELECT x FROM t WHERE x BETWEEN 1 AND 3 AND y LIKE 'a!%' ESCAPE '!'",
+          "VALUES (1, NULL), (2, 'two') UNION ALL SELECT 3, 'three'"
+        ] do
+      assert {:ok, statements} = SqlParser.parse(sql)
+      assert {:ok, rendered} = SqlParser.to_sql(%SqlParser.Document{statements: statements})
+      assert {:ok, ^statements} = SqlParser.parse(rendered)
+    end
+  end
+
+  test "unsupported expressions cannot silently become different SQL" do
+    assert {:ok, statements} = SqlParser.parse("SELECT COUNT(*) FROM t")
+
+    assert {:error, :not_implemented} =
+             SqlParser.to_sql(%SqlParser.Document{statements: statements})
+  end
+
   test "recursion limit" do
     assert {:error, "sql parser error: recursion limit exceeded"} =
              SqlParser.parse("SELECT * FROM a WHERE b.a = c", recursion_limit: 1)
